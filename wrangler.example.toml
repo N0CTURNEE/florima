@@ -1,0 +1,29 @@
+name = "florima-v2-bot"
+main = "index.js"
+compatibility_date = "2026-02-13"
+# account_id = "YOUR_ACCOUNT_ID"
+compatibility_flags = ["nodejs_compat"]
+
+# توکن ربات دیگر اینجا نیست (امن‌تر). با این دستور به‌صورت Secret ثبت می‌شود:
+#   npx wrangler secret put TELEGRAM_BOT_TOKEN
+
+[ai]
+binding = "AI"
+
+[vars]
+ADMIN_IDS = "YOUR_TELEGRAM_USER_ID"
+CHANNEL_ID = ""  # اختیاری: کانال دریافت بازخوردها
+
+# ذخیرهٔ زبان و وضعیت کوییز. یک بار این را اجرا کن:
+#   npx wrangler kv namespace create STATE
+# خروجی یک id می‌دهد؛ آن را جای متن زیر بگذار:
+[[kv_namespaces]]
+binding = "STATE"
+id = "YOUR_KV_NAMESPACE_ID"
+
+# Cron هر دقیقه: ارسال پیام همگانی را دسته‌دسته ادامه می‌دهد (وقتی کاری نباشد تقریباً هزینه‌ای ندارد)
+[triggers]
+crons = ["* * * * *"]
+
+# اختیاری (فقط پلن پولی Workers): سقف درخواست بیرونی در هر اجرا؛ پیش‌فرض ۴۵ مناسب پلن رایگان است
+# [vars] بالا را ببین و این خط را همان‌جا اضافه کن:  BROADCAST_BUDGET = "900"

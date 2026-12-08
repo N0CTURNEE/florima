@@ -1,0 +1,18 @@
+{
+  "name": "florima",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "Multilingual Telegram personality-quiz bot on Cloudflare Workers",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "wrangler": "^4.171.1"
+  }
+}
