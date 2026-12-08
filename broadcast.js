@@ -1,16 +1,3 @@
-// ارسال پیام همگانی (فقط ادمین)
-//
-// جریان کار:
-//   /broadcast  ->  ادمین پیام را می‌فرستد  ->  (اختیاری) نام دکمه  ->  لینک دکمه
-//   ->  پیش‌نمایش  ->  «✅ ارسال» یا «❌ منصرف شدم»
-//
-// پیام با copyMessage فرستاده می‌شود؛ پس متن، عکس، ویدیو، فایل و قالب‌بندی دقیقاً همان‌طور که
-// ادمین فرستاده به کاربران می‌رسد.
-//
-// محدودیت Cloudflare: هر اجرا تعداد درخواست بیرونی (Telegram + KV) محدود دارد؛ پس ارسال
-// به‌صورت دسته‌ای انجام می‌شود: دستهٔ اول بلافاصله بعد از تأیید، بقیه را Cron هر دقیقه ادامه می‌دهد.
-// روی پلن پولی می‌توانید در wrangler.toml مقدار BROADCAST_BUDGET را بالا ببرید.
-
 import {
   getJSON,
   putJSON,
@@ -26,7 +13,6 @@ const WEEK = 7 * 24 * 60 * 60;
 const JOB_KEY = "bc:job";
 const adminKey = (id) => `admin:${id}`;
 
-// ترتیب ارسال: اول کاربران ثبت‌شده؛ بعد کاربران قدیمیِ قبل از این بروزرسانی (که فقط کلید lang/used دارند)
 const PREFIXES = ["user:", "lang:", "used:"];
 
 const CANCEL_BTN = { text: "❌ منصرف شدم", callback_data: "bc_cancel" };
@@ -59,7 +45,6 @@ const edit = (env, chatId, messageId, text, markup) =>
 const toast = (env, id, text, alert = false) =>
   tg(env, "answerCallbackQuery", { callback_query_id: id, text, show_alert: alert });
 
-// ---------- ابزارها ----------
 function normalizeUrl(raw) {
   let s = String(raw || "").trim();
   if (!s || /\s/.test(s)) return null;
@@ -82,7 +67,6 @@ function normalizeUrl(raw) {
 const buildMarkup = (st) =>
   st.btnText && st.btnUrl ? { inline_keyboard: [[{ text: st.btnText, url: st.btnUrl }]] } : null;
 
-// ---------- مراحل گفتگو با ادمین ----------
 async function startFlow(env, chatId, uid) {
   await putJSON(env, adminKey(uid), { step: "msg" }, 3600);
   await say(
@@ -102,7 +86,6 @@ async function askMenu(env, chatId) {
   });
 }
 
-// پیش‌نمایش را برای خود ادمین می‌فرستد؛ اگر تلگرام دکمه/لینک را نپذیرد، false برمی‌گردد
 async function sendPreview(env, chatId, st) {
   const markup = buildMarkup(st);
   const r = await tg(env, "copyMessage", {
@@ -129,7 +112,6 @@ async function sendPreview(env, chatId, st) {
   return { ok: true };
 }
 
-// ---------- ورودی اصلی: اگر true برگردد یعنی آپدیت پردازش شد ----------
 export async function handleAdmin(body, env, ctx) {
   const cb = body.callback_query;
   const msg = body.message;
@@ -137,7 +119,6 @@ export async function handleAdmin(body, env, ctx) {
   const chatId = cb?.message?.chat?.id ?? msg?.chat?.id;
   if (!uid || !chatId) return false;
 
-  // ----- دکمه‌ها -----
   if (cb) {
     if (!cb.data?.startsWith("bc_")) return false;
     const mid = cb.message.message_id;
@@ -221,7 +202,6 @@ export async function handleAdmin(body, env, ctx) {
     return true;
   }
 
-  // ----- پیام‌ها -----
   if (!msg) return false;
   const text = msg.text || "";
 
@@ -250,7 +230,6 @@ export async function handleAdmin(body, env, ctx) {
   const st = await getJSON(env, adminKey(uid));
   if (!st) return false;
 
-  // هر دستور دیگری وسط کار = خروج از حالت ارسال همگانی
   if (text.startsWith("/")) {
     await delKey(env, adminKey(uid));
     return false;
@@ -305,12 +284,10 @@ export async function handleAdmin(body, env, ctx) {
     return true;
   }
 
-  // مرحلهٔ menu یا confirm: ادمین باید از دکمه‌ها استفاده کند
   await say(env, chatId, "👆 لطفاً از دکمه‌های پیام قبلی استفاده کن.");
   return true;
 }
 
-// ---------- ارسال دسته‌ای (هم بعد از تأیید، هم از Cron) ----------
 export async function runBroadcastBatch(env) {
   if (!env.STATE) return;
   let job = await getJSON(env, JOB_KEY);
@@ -321,14 +298,13 @@ export async function runBroadcastBatch(env) {
   job.lockUntil = now + 55000;
   await putJSON(env, JOB_KEY, job, WEEK);
 
-  const budget = Number(env.BROADCAST_BUDGET) || 45; // سقف درخواست بیرونی در هر اجرا
-  const reserve = 4; // برای ذخیرهٔ نهایی و پیام گزارش
+  const budget = Number(env.BROADCAST_BUDGET) || 45;
+  const reserve = 4; 
   const deadline = now + 22000;
   let ops = 3;
 
   try {
     while (!job.done && ops < budget - reserve && Date.now() < deadline) {
-      // صف خالی است: صفحهٔ بعدی یا مرحلهٔ بعدی
       if (!job.queue.length) {
         if (job.complete) {
           job.phase++;
@@ -347,7 +323,6 @@ export async function runBroadcastBatch(env) {
 
       const id = job.queue.shift();
 
-      // کاربران قدیمی: اگر قبلاً در فهرست اصلی بوده‌اند، دوباره نفرست
       if (job.phase > 0) {
         ops++;
         if (await hasKey(env, `user:${id}`)) {
@@ -400,7 +375,6 @@ export async function runBroadcastBatch(env) {
     console.error("broadcast batch error:", err?.message || err);
   } finally {
     job.lockUntil = 0;
-    // اگر ادمین وسط کار /stopbroadcast زده باشد، نتیجهٔ آن را خراب نکنیم
     const latest = await getJSON(env, JOB_KEY);
     if (latest?.stopped) {
       job.done = true;
