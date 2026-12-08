@@ -1,5 +1,4 @@
-// کش درون‌حافظه‌ای (در طول عمر isolate): ثابت‌ها/توکن/سبک‌ها هر بار از نو گرفته نمی‌شوند.
-// درخواست‌های هم‌زمان یکی می‌شوند و خطا هرگز کش نمی‌شود.
+
 const memo = new Map();
 async function cached(key, ttlMs, fn) {
   const m = memo.get(key);
@@ -40,7 +39,6 @@ class Somnium {
     };
   }
 
-  // آماده‌سازی از قبل (همزمان با کار AI): توکن + سبک‌ها
   static async Warm() {
     await Promise.all([this.Styles(), this.GetHeader()]);
   }
