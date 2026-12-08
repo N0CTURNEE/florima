@@ -1,18 +1,6 @@
-// لایهٔ مشترک LLM
-// ترتیب: Gemini (lite → 3.8 → 3.1-lite) ← Cloudflare Workers AI (70B) ← Workers AI (8B)
-// فراخواننده‌ها از raceProviders استفاده می‌کنند: اولین ارائه‌دهنده فوراً شروع می‌کند و اگر کند بود/خطا داد، بعدی همزمان وارد می‌شود.
-// وقتی سهمیهٔ رایگان Cloudflare تمام شود (خطای 4006 / daily free allocation)، چند دقیقه کنار گذاشته می‌شود
-// و مستقیم سراغ Gemini می‌رود.
-//
-// کلید Gemini هرگز در کد نوشته نمی‌شود؛ با این دستور ثبت می‌شود:
-//   npx wrangler secret put GEMINI_API_KEY
-// (اختیاری) مدل را می‌شود با Secret/Var به نام GEMINI_MODEL عوض کرد (چند مدل با کاما هم می‌شود).
-
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
-// مدل‌های فعلی (طبق صفحهٔ deprecations گوگل، ۲۲ اکتبر ۲۰۲۶) که در پلن رایگان هم هستند.
-// gemini-3.5-flash دیگر فقط یک alias است که خودکار به 3.6 می‌رود؛ پس مستقیم از مدل‌های جدید استفاده می‌کنیم.
-// اول مدل سریع (lite)، بعد مدل قوی‌تر: 3.8-flash زیر فشار تقاضا کند است و 503 می‌دهد.
+
 const GEMINI_DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite"];
 
 export const CF_MODELS = [
@@ -22,7 +10,6 @@ export const CF_MODELS = [
 
 const CF_QUOTA_RE = /4006|daily free allocation|neurons|quota|rate.?limit|too many requests|\b429\b|capacity/i;
 
-// وضعیت موقتی (در حافظهٔ همین isolate): کلید → زمان پایان مسدودی
 const blocked = new Map();
 const isBlocked = (k) => (blocked.get(k) || 0) > Date.now();
 const block = (k, ms) => blocked.set(k, Date.now() + ms);
@@ -36,12 +23,7 @@ export function withTimeout(promise, ms) {
 }
 
 
-/**
- * «مسابقهٔ تأخیری»: ارائه‌دهندهٔ اول فوراً شروع می‌کند. اگر تا hedgeMs جواب نداد (یا خطا داد)،
- * ارائه‌دهندهٔ بعدی هم همزمان شروع می‌شود. اولین نتیجهٔ معتبر برنده است.
- * attempt(provider, remainingMs) باید نتیجهٔ «اعتبارسنجی‌شده» برگرداند یا throw کند.
- * برخلاف حالت پشت‌سرهم، یک ارائه‌دهندهٔ کند هیچ‌وقت کل زمان را نمی‌خورد.
- */
+
 export function raceProviders(providers, attempt, { deadline, hedgeMs = 7000, minMs = 3000 } = {}) {
   return new Promise((resolve, reject) => {
     const errors = [];
@@ -85,10 +67,10 @@ export function raceProviders(providers, attempt, { deadline, hedgeMs = 7000, mi
             (e) => {
               errors.push(`${p.label}: ${e?.message || e}`);
               running--;
-              launch(); // خطا → فوراً بعدی
+              launch(); 
             }
           );
-        hedgeTimer = setTimeout(launch, hedgeMs); // کند بود → بعدی همزمان
+        hedgeTimer = setTimeout(launch, hedgeMs); 
         return;
       }
       checkDone();
@@ -111,7 +93,6 @@ function extractCfText(result) {
   return typeof c === "string" ? c : "";
 }
 
-// هم env کامل (با AI و GEMINI_API_KEY) را قبول می‌کند، هم فقط binding قدیمی env.AI را
 function resolveEnv(envOrAI) {
   if (!envOrAI) return { AI: null, geminiKey: null, geminiModels: GEMINI_DEFAULT_MODELS };
   if (typeof envOrAI.run === "function") {
@@ -131,14 +112,12 @@ function resolveEnv(envOrAI) {
 
 function thinkingFor(model) {
   if (/^gemini-2\.5/.test(model)) return { thinkingBudget: 0 };
-  // 3.8 Flash سطح "minimal" را قبول نمی‌کند (خطای 400)؛ کمترین سطح مجازش "low" است.
   if (/^gemini-3\.8/.test(model)) return { thinkingLevel: "low" };
   if (/^gemini-3/.test(model)) return { thinkingLevel: "minimal" };
   return null;
 }
 
-// متن خطا را تک‌خطی می‌کند؛ wrangler tail فقط خط اول پیام را نشان می‌دهد
-// و بدنهٔ JSON گوگل چندخطی است، برای همین دلیل واقعی قبلاً دیده نمی‌شد.
+
 const oneLine = (s) => String(s || "").replace(/\s+/g, " ").trim().slice(0, 500);
 
 async function callGemini({ key, model, system, user, maxTokens, temperature, json, timeoutMs }) {
@@ -177,7 +156,6 @@ async function callGemini({ key, model, system, user, maxTokens, temperature, js
     try {
       data = await attempt(true);
     } catch (err) {
-      // اگر تنظیم thinking برای این مدل پذیرفته نشد، یک بار بدون آن امتحان می‌کنیم
       if (err.status === 400 && thinkingFor(model) && !/location|api key/i.test(err.body || "")) data = await attempt(false);
       else throw err;
     }
@@ -196,12 +174,7 @@ async function callGemini({ key, model, system, user, maxTokens, temperature, js
   }
 }
 
-/**
- * فهرست ترتیب‌دار ارائه‌دهنده‌ها.
- * هر آیتم: { label, kind: "gemini"|"cf", tier: 1|2|3, usable(), run(system, user, opts) -> متن }
- *   tier 1 = Workers AI 70B، tier 2 = Gemini (یک یا چند مدل)، tier 3 = Workers AI 8B
- * فراخواننده‌ها به‌ترتیب امتحان می‌کنند (نه همزمان) تا سهمیه الکی خرج نشود.
- */
+
 export function getProviders(envOrAI) {
   const { AI, geminiKey, geminiModels } = resolveEnv(envOrAI);
   const hasGemini = !!geminiKey;
@@ -213,7 +186,6 @@ export function getProviders(envOrAI) {
         label: model,
         kind: "cf",
         tier: i === 0 ? 1 : 3,
-        // اگر Gemini هست و سهمیهٔ CF تمام شده، CF را رد می‌کنیم؛ اگر Gemini نیست، همچنان امتحان می‌کنیم
         usable: () => !(hasGemini && isBlocked("cf")),
         run: async (system, user, o = {}) => {
           try {
@@ -263,14 +235,13 @@ export function getProviders(envOrAI) {
               timeoutMs: o.timeoutMs ?? 15000
             });
           } catch (err) {
-            if (err.status === 404) block(`gemini:${model}`, 6 * 60 * 60 * 1000); // مدل دیگر وجود ندارد
-            else if (err.status === 503) block(`gemini:${model}`, 30 * 1000); // مدل موقتاً شلوغ است
+            if (err.status === 404) block(`gemini:${model}`, 6 * 60 * 60 * 1000); 
+            else if (err.status === 503) block(`gemini:${model}`, 30 * 1000); 
             else if (err.status === 429) block(`gemini:${model}`, /PerDay|per day|daily/i.test(err.body || "") ? 30 * 60 * 1000 : 60 * 1000); // محدودیت نرخ/سهمیه
             else if (err.status === 400 && /location is not supported/i.test(err.body || "")) {
-              // Worker در یک دیتاسنتر/منطقهٔ غیرمجاز برای Gemini اجرا شده؛ راه‌حل: [placement] در wrangler.toml
               console.error("GEMINI LOCATION BLOCKED: the Worker runs in an unsupported region. Set [placement] region in wrangler.toml");
               block(`gemini:${model}`, 5 * 60 * 1000);
-            } else if (err.status === 400 || err.status === 403) block(`gemini:${model}`, 2 * 60 * 1000); // کلید/دسترسی نامعتبر
+            } else if (err.status === 400 || err.status === 403) block(`gemini:${model}`, 2 * 60 * 1000); 
             throw err;
           }
         }
@@ -280,6 +251,5 @@ export function getProviders(envOrAI) {
 
   const cf1 = cf.filter((p) => p.tier === 1);
   const cf3 = cf.filter((p) => p.tier === 3);
-  // Gemini اول (سریع‌تر و سهمیهٔ بیشتر)؛ Workers AI فقط پشتیبان (سهمیهٔ روزانهٔ آن خیلی کم است)
   return [...gem, ...cf1, ...cf3];
 }
