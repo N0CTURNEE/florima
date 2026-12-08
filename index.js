@@ -7,7 +7,6 @@ import { handleAdmin, runBroadcastBatch } from "./broadcast.js";
 
 const DEFAULT_LANG = "en";
 
-// name = نام انگلیسی (روی دکمه‌ها)، native = نام بومی (در پیام تأیید)
 const LANGS = {
   fa: { name: "Persian", native: "فارسی", flag: "🇮🇷" },
   ru: { name: "Russian", native: "Русский", flag: "🇷🇺" },
@@ -19,7 +18,6 @@ const LANGS = {
 
 const LANG_PICKER_TEXT = "🌍 Choose your language";
 
-// ---------- متن‌های ربات به ۶ زبان ----------
 const T = {
   en: {
     question: "Question",
@@ -172,8 +170,7 @@ const T = {
   }
 };
 
-// ---------- محدودیت روزانه ----------
-// منطقهٔ زمانی هر زبان برای نمایش «زمان جلسهٔ بعدی» (فارسی: تاریخ شمسی)
+
 const TZ = {
   en: { locale: "en-GB", tz: "UTC", zone: "UTC" },
   fa: { locale: "fa-IR", tz: "Asia/Tehran", zone: "به وقت تهران" },
@@ -191,7 +188,7 @@ function formatNext(ms, lang) {
   return { date, time, zone: c.zone };
 }
 
-// ادمین‌ها (اختیاری): شناسهٔ عددی تلگرام با کاما در متغیر ADMIN_IDS؛ بدون محدودیت روزانه
+
 const isAdminUser = (env, uid) =>
   String(env.ADMIN_IDS || "")
     .split(",")
@@ -199,7 +196,7 @@ const isAdminUser = (env, uid) =>
     .filter(Boolean)
     .includes(String(uid));
 
-// ---------- ابزارهای کمکی ----------
+
 function escapeHtml(s) {
   return String(s)
     .replace(/&/g, "&amp;")
@@ -207,7 +204,7 @@ function escapeHtml(s) {
     .replace(/>/g, "&gt;");
 }
 
-// متن مدل را برای تلگرام (HTML) آماده می‌کند: **bold** -> <b>
+
 function toTelegramHtml(text) {
   return escapeHtml(text)
     .replace(/^#+\s*/gm, "")
@@ -250,7 +247,6 @@ function userLabel(state) {
     : shown;
 }
 
-// سؤال‌ها و گزینهٔ انتخاب‌شده برای مدل تحلیل
 function buildQA(state) {
   return state.questions.map((q, i) => {
     const letter = state.answers[i];
@@ -262,7 +258,6 @@ export default {
   async fetch(request, env, ctx) {
     if (request.method !== "POST") return new Response("Ok");
 
-    // اگر WEBHOOK_SECRET تنظیم شده باشد، فقط درخواست‌های خود تلگرام پذیرفته می‌شوند
     if (env.WEBHOOK_SECRET && request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
       return new Response("Forbidden", { status: 403 });
     }
@@ -280,7 +275,6 @@ export default {
     const textMessage = body.message?.text;
     const callbackData = body.callback_query?.data;
 
-    // کاربر ربات را بلاک کرد → از فهرست ارسال همگانی حذف؛ دوباره استارت کرد → برگردان
     const mcm = body.my_chat_member;
     if (mcm?.chat?.type === "private") {
       const status = mcm.new_chat_member?.status;
@@ -291,27 +285,21 @@ export default {
 
     if (!chatId) return new Response("Ok");
 
-    // ذخیرهٔ شناسهٔ کاربر (فقط چت خصوصی، فقط بار اول) برای ارسال پیام همگانی
     const chatType = body.message?.chat?.type || body.callback_query?.message?.chat?.type;
     if (from && !from.is_bot && chatType === "private") ctx.waitUntil(registerUser(env, from));
 
-    // دستورهای ادمین (/broadcast و /stopbroadcast)
     if (isAdminUser(env, userId) && chatType === "private") {
       if (await handleAdmin(body, env, ctx)) return new Response("Ok");
     }
 
-    // زبان ذخیره‌شدهٔ کاربر (در KV)؛ پیش‌فرض انگلیسی
     const userLang = (await getLang(env, chatId)) || DEFAULT_LANG;
 
-    // --- /dev ---
     if (textMessage === "/dev") {
       const who = username ? "@" + username : firstName || "";
       await sendMessage(chatId, (T[userLang] || T.en).dev(who), env, false);
       return new Response("Ok");
     }
 
-    // --- feedback ---
-    // بدون KV: همه‌چیز از خود پیام تلگرام خوانده می‌شود (دکمه‌ها روی پیامی هستند که ریپلای به تصویر تحلیل است)
     if (callbackData?.startsWith("feedback_")) {
       const [kind, cbLang] = callbackData.split(":");
       const isYes = kind === "feedback_yes";
@@ -320,10 +308,9 @@ export default {
       const orig = cbMsg?.reply_to_message;
 
       const shownFeedback = isYes ? t.yes : t.no;
-      await editMessageText(chatId, cbMsg.message_id, t.thanks(shownFeedback), env); // دکمه‌ها هم حذف می‌شوند
+      await editMessageText(chatId, cbMsg.message_id, t.thanks(shownFeedback), env); 
       await answerCallback(body.callback_query.id, t.recorded, env);
 
-      // بدون CHANNEL_ID چیزی به کانال فرستاده نمی‌شود
       if (env.CHANNEL_ID) try {
         const CHANNEL_ID = env.CHANNEL_ID;
         const analysisPlain = orig?.caption || orig?.text || "";
@@ -344,7 +331,6 @@ export default {
       return new Response("Ok");
     }
 
-    // --- انتخاب زبان (دکمه‌های /language) ---
     if (callbackData?.startsWith("setlang_")) {
       const code = callbackData.slice("setlang_".length);
       if (!LANGS[code]) {
@@ -352,7 +338,6 @@ export default {
         return new Response("Ok");
       }
       await setLang(env, chatId, code);
-      // کوییز نیمه‌کارهٔ قبلی (با زبان قبلی) را پاک می‌کنیم تا /start جدید با زبان تازه شروع شود
       await delState(env, chatId);
       await answerCallback(body.callback_query.id, `✅ ${LANGS[code].native}`, env);
       await editMessageText(
@@ -364,7 +349,6 @@ export default {
       return new Response("Ok");
     }
 
-    // --- /language ---
     if (textMessage?.startsWith("/language")) {
       const codes = Object.keys(LANGS);
       const rows = [];
@@ -382,18 +366,15 @@ export default {
 
     let state = await getState(env, chatId);
 
-    // --- جلوگیری از تایپ دستی در طول کوییز ---
     if (body.message && state && !textMessage?.startsWith("/")) {
       await sendMessage(chatId, (T[state.lang] || T.en).buttonsOnly, env);
       return new Response("Ok");
     }
 
-    // --- /start ---
     if (textMessage?.startsWith("/start")) {
       const lang = userLang;
       const t = T[lang] || T.en;
 
-      // قانون ۱: کوییز قبلی هنوز تمام نشده → اخطار (سؤال‌های در حال ساخت ۴۵ ثانیه معتبرند؛ بعدش گیرکرده حساب می‌شود)
       if (state) {
         const preparing = !state.questions && Date.now() - (state.createdAt || 0) < 45000;
         if (state.questions || preparing) {
@@ -403,7 +384,6 @@ export default {
         }
       }
 
-      // قانون ۲: هر کاربر روزی یک بار (از لحظهٔ شروع تحلیل، ۲۴ ساعت)
       if (!isAdminUser(env, userId)) {
         const used = await getUsage(env, userId);
         if (used?.at && Date.now() < used.at + DAY_MS) {
@@ -432,13 +412,12 @@ export default {
       st.lastMessageId = await sendMessageWithMarkup(chatId, t.preparing, env);
       await setState(env, chatId, st);
 
-      // ساخت ۲۰ سؤال جدید با AI (به زبان انتخابی کاربر)
       ctx.waitUntil(
         (async () => {
           try {
             const questions = await generateQuestions(lang, env);
             const cur = await getState(env, chatId);
-            if (!cur || cur.id !== sid) return; // کاربر دوباره /start زده است
+            if (!cur || cur.id !== sid) return; 
             cur.questions = questions;
             cur.lastMessageId = await sendQuestion(chatId, 0, env, cur, cur.lastMessageId);
             await setState(env, chatId, cur);
@@ -454,7 +433,6 @@ export default {
       return new Response("Ok");
     }
 
-    // --- پاسخ به سؤال ---
     if (callbackData && state) {
       if (!state.questions || !["A", "B", "C", "D"].includes(callbackData)) {
         await answerCallback(body.callback_query.id, "✔️", env);
@@ -487,7 +465,6 @@ export default {
         return new Response("Ok");
       }
 
-      // --- تحلیل نهایی ---
       const label = userLabel(state);
       await editMessageText(chatId, state.lastMessageId, t.wait(label), env, true);
 
@@ -497,7 +474,6 @@ export default {
 
       await delState(env, chatId);
 
-      // مصرف روزانه همین‌جا ثبت می‌شود (نه بعد از تحلیل)؛ اگر تحلیل شکست بخورد، پس داده می‌شود
       const admin = isAdminUser(env, userId);
       if (!admin) await markUsed(env, userId);
       const refund = async () => {
@@ -508,8 +484,7 @@ export default {
         (async () => {
           const t0 = Date.now();
           let settled = false;
-          // waitUntil حدود ۳۰ ثانیه فرصت دارد و بعد از آن بی‌صدا قطع می‌شود.
-          // اگر کار تا ۲۸ ثانیه تمام نشد، حداقل پیام خطا می‌فرستیم.
+   
           const watchdog = setTimeout(async () => {
             if (settled) return;
             settled = true;
@@ -520,7 +495,7 @@ export default {
           }, 28000);
 
           try {
-            warmFlower(); // آماده‌سازی Dream همزمان با کار AI
+            warmFlower(); 
             const { sections, headline, flowerDescription } = await analyzePersonality(qa, plainName, lang, env);
 
             if (!sections) {
@@ -533,17 +508,15 @@ export default {
             }
 
             const safePrompt = (flowerDescription || "a single blooming pink peony with soft petals and green leaves, natural light").slice(0, 400);
-            // ساخت تصویر فقط با زمان باقی‌مانده؛ نیامد، تحلیل بدون تصویر فرستاده می‌شود
             const flowerBudget = Math.min(20000, 25500 - (Date.now() - t0));
             const flowerUrl =
               flowerBudget > 4000
                 ? await withTimeout(generateFlower(safePrompt, true, Date.now() + flowerBudget), flowerBudget).catch(() => null)
                 : null;
 
-            if (settled) return; // watchdog قبلاً پیام خطا داده
+            if (settled) return; 
             settled = true;
 
-            // تحلیل داخل کپشن تصویر است (حداکثر ۱۰۲۴ کاراکتر؛ buildCaption تضمین می‌کند)
             const { html: caption } = buildCaption({ headerHtml: t.dear(label), headline, sections });
 
             let mainMsgId;
@@ -551,11 +524,9 @@ export default {
               mainMsgId = await sendPhoto(chatId, flowerUrl, caption, env, true);
             }
             if (!mainMsgId) {
-              // تصویر نیامد: همان متن را به‌صورت پیام می‌فرستیم
               mainMsgId = await sendMessage(chatId, caption + "\n\n" + t.imgFail, env, true);
             }
 
-            // پیام بازخورد ریپلای به پیام اصلی است تا هنگام کلیک، تحلیل و تصویر در دسترس باشد
             await sendMessage(chatId, t.disclaimer + "\n\n" + t.feedbackAsk, env, false, {
               reply_markup: {
                 inline_keyboard: [
@@ -585,7 +556,6 @@ export default {
       return new Response("Ok");
     }
 
-    // دکمهٔ قدیمی که دیگر وضعیتی برایش نیست: فقط لودینگ را ببند
     if (callbackData) {
       await answerCallback(body.callback_query.id, "✔️", env);
     }
@@ -593,13 +563,11 @@ export default {
     return new Response("Ok");
   },
 
-  // Cron هر دقیقه: ادامهٔ ارسال همگانی (اگر کاری در صف باشد)
   async scheduled(event, env, ctx) {
     ctx.waitUntil(runBroadcastBatch(env));
   }
 };
 
-// ---------- توابع تلگرام ----------
 async function sendQuestion(chatId, index, env, state, messageId = null) {
   const q = state.questions[index];
   const t = T[state.lang];
