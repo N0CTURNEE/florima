@@ -2,12 +2,7 @@ import { quizQuestions as fallbackBank } from "../quiz/questions.js";
 import { isCleanLanguage, normalizeFa } from "./langcheck.js";
 import { getProviders, raceProviders } from "./llm.js";
 
-// ترتیب کار:
-//  1) دو درخواست موازی (هر کدام ۱۰ سؤال)؛ هر درخواست روی همهٔ ارائه‌دهنده‌ها «مسابقهٔ تأخیری» می‌شود
-//     (Gemini lite فوراً؛ اگر کند/خراب بود Gemini 3.8 و بعد Cloudflare همزمان وارد می‌شوند)
-//  2) اگر کم آمد: یک دور دیگر فقط برای باقی‌مانده
-//  3) اگر باز هم کم آمد: سؤال‌های ثابت (فارسی/انگلیسی مستقیم، بقیه با AI ترجمه)
-// کل کار باید زیر ۳۰ ثانیهٔ waitUntil تمام شود.
+
 const TOTAL_BUDGET_MS = 25000;
 
 export const LANG_NAMES = {
@@ -56,7 +51,6 @@ function clean(s, max, lang) {
     .trim();
 }
 
-// بررسی سخت‌گیرانهٔ زبان (برای سازگاری با personality.js همین نام export می‌شود)
 export function inLanguage(text, lang) {
   return isCleanLanguage(text, lang);
 }
@@ -127,11 +121,9 @@ Return exactly this JSON structure:
   return { system, user };
 }
 
-// زبان‌های CJK و روسی توکنایز و تولید کندتری دارند → تایم‌اوت بیشتر
 const AI_TIMEOUTS = { en: 13000, fa: 13000, it: 18000, ru: 20000, zh: 25000, ja: 25000 };
 const aiTimeout = (lang) => AI_TIMEOUTS[lang] || 20000;
 
-// مدت صبر قبل از اینکه ارائه‌دهندهٔ پشتیبان همزمان شروع کند (زبان‌های کندتر بیشتر)
 const hedgeFor = (lang) => (lang === "ru" || lang === "zh" || lang === "ja" ? 9000 : 7000);
 
 async function askForQuestions(providers, themes, count, lang, deadline) {
@@ -158,8 +150,7 @@ async function askForQuestions(providers, themes, count, lang, deadline) {
   }
 }
 
-// سؤال‌های ثابت فقط فارسی و انگلیسی دارند؛ برای بقیهٔ زبان‌ها با AI ترجمه می‌شوند.
-// هرگز متن انگلیسی به‌عنوان جایگزین برنمی‌گردد.
+
 async function translateGroup(items, lang, providers, deadline) {
   const language = LANG_NAMES[lang];
   const payload = items.map((x) => ({
@@ -209,7 +200,6 @@ async function fallbackQuestions(lang, providers, need, deadline) {
   }));
   if (lang === "en") return en;
 
-  // گروه‌های ۵تایی به‌صورت موازی؛ هر گروه خودش به‌ترتیب CF → Gemini را امتحان می‌کند
   const size = 5;
   const groups = [];
   for (let i = 0; i < en.length; i += size) groups.push(en.slice(i, i + size));
@@ -218,11 +208,7 @@ async function fallbackQuestions(lang, providers, need, deadline) {
   return results.flat();
 }
 
-/**
- * @param {string} lang
- * @param {object} envOrAI  env کامل Worker (شامل AI و GEMINI_API_KEY) یا فقط env.AI
- * @param {number} total
- */
+
 export async function generateQuestions(lang, envOrAI, total = 20) {
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   const providers = getProviders(envOrAI);
@@ -240,7 +226,6 @@ export async function generateQuestions(lang, envOrAI, total = 20) {
     }
   };
 
-  // دور اول: دو درخواست موازی، هر کدام نصف سؤال‌ها با دو موضوع (زمان تولید نصف می‌شود)
   const half = Math.ceil(total / 2);
   const parts = [
     { count: half, themes: THEMES.slice(0, 2) },
@@ -252,19 +237,16 @@ export async function generateQuestions(lang, envOrAI, total = 20) {
     if (b[i]) add([b[i]]);
   }
 
-  // دور دوم: فقط برای باقی‌مانده
   if (result.length < total && deadline - Date.now() > 7000) {
     add(await askForQuestions(providers, THEMES, total - result.length, lang, deadline));
   }
 
   const generated = result.length;
 
-  // سؤال‌های ثابت (فارسی/انگلیسی فوری؛ بقیه ترجمه‌شده و اعتبارسنجی‌شده)
   if (result.length < total && (lang === "fa" || lang === "en" || deadline - Date.now() > 5000)) {
     add(await fallbackQuestions(lang, providers, total - result.length, deadline));
   }
 
-  // آخرین سد دفاعی: هر سؤالی که به زبان انتخابی نباشد حذف می‌شود
   const safe = result.filter((q) =>
     [q.question, q.options.A, q.options.B, q.options.C, q.options.D].every((t) => isCleanLanguage(t, lang))
   );
