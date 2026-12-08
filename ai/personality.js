@@ -2,17 +2,11 @@ import { inLanguage } from "./questions.js";
 import { normalizeFa } from "./langcheck.js";
 import { getProviders, raceProviders } from "./llm.js";
 
-// ترتیب: Gemini lite ← Gemini 3.8 ← Gemini 3.1-lite ← Workers AI. «مسابقهٔ تأخیری»: اولی فوراً شروع می‌کند؛
-// اگر کند بود یا خطا داد، بعدی همزمان وارد می‌شود و اولین نتیجهٔ معتبر برنده است.
-// کل waitUntil حدود ۳۰ ثانیه است؛ تحلیل حداکثر ۱۸ ثانیه، بقیه برای ساخت تصویر گل.
 const TOTAL_BUDGET_MS = 18000;
 const HEDGE_MS = 7000;
 const ATTEMPT_MS = { gemini: 16000, cf: 15000 };
-
-// خروجی کوتاه‌تر = سریع‌تر (قبلاً ۱۸۰۰ بود؛ متن نهایی حداکثر ~۸۴۰ کاراکتر است)
 const MAX_TOKENS = { default: 900, fa: 1300, ru: 1100, zh: 800, ja: 900 };
 
-// عنوان بخش‌ها را «کد» می‌گذارد نه مدل؛ پس همیشه به زبان درست است.
 const TITLES = {
   en: ["🌸 Portrait", "💭 Emotions", "🧠 Mind", "🤝 Social side", "💪 Strengths & blind spot", "🌱 Growth tip"],
   fa: ["🌸 پرتره شخصیت", "💭 دنیای احساسات", "🧠 سبک تفکر", "🤝 روابط اجتماعی", "💪 نقاط قوت و ضعف", "🌱 توصیهٔ رشد"],
@@ -22,7 +16,6 @@ const TITLES = {
   it: ["🌸 Ritratto", "💭 Emozioni", "🧠 Mentalità", "🤝 Lato sociale", "💪 Punti di forza e punti ciechi", "🌱 Consiglio di crescita"]
 };
 
-// اگر مدل عنوان نداد یا عنوانش نامعتبر بود، به‌جای شکست کل تحلیل از این عنوان استفاده می‌شود
 const DEFAULT_TITLE = {
   en: "A Unique Flower",
   fa: "گلی یگانه",
@@ -41,9 +34,7 @@ const LANG_RULES = {
   it: "Write in natural, fluent Italian. Address the reader with informal 'tu'. Never use English."
 };
 
-// بودجهٔ طول «متن اصلی تحلیل» (کاراکتر). کپشن تلگرام ۱۰۲۴ است و سلام/عنوان هم جا می‌خواهند.
-// مدل آزاد است بسته به غنی‌بودن پاسخ‌ها بین min و max بنویسد؛ پس طول‌ها متغیر است.
-// چینی و ژاپنی فشرده‌ترند.
+
 const BUDGET = {
   default: { min: 480, max: 840 },
   zh: { min: 300, max: 620 },
@@ -51,10 +42,8 @@ const BUDGET = {
 };
 const budgetFor = (lang) => BUDGET[lang] || BUDGET.default;
 
-// ایموجی ابتدای هر پاراگراف را «کد» می‌گذارد (نه مدل)
 const PARA_EMOJI = ["🌿", "💭", "🧠", "💪", "🌱"];
 
-// ---------- بررسی زبان خروجی ----------
 const SCRIPT_RE = {
   arabic: /[\u0600-\u06FF\u0750-\u077F]/,
   cyrillic: /[\u0400-\u04FF]/,
@@ -69,7 +58,6 @@ const ALLOWED = {
   en: [], it: [], fa: ["arabic"], ru: ["cyrillic"], zh: ["cjk"], ja: ["cjk", "kana"]
 };
 
-// اگر حتی یک حرف از خط ناخواسته (مثلاً چینی لابه‌لای فارسی) باشد، رد می‌شود.
 function hasForeignScript(text, lang) {
   const ok = new Set(ALLOWED[lang] || []);
   return Object.entries(SCRIPT_RE).some(([name, re]) => !ok.has(name) && re.test(text));
@@ -91,17 +79,13 @@ function languageOk(text, lang) {
 }
 
 
-// ---------- پاکسازی خروجی فارسی ----------
-// مدل گاهی ي/ك عربی، ة، یا کلمه‌های لاتین (مثل Big Five یا اسم کاربر) وسط متن فارسی می‌گذارد.
-// اعتبارسنج سخت‌گیر این‌ها را رد می‌کرد و هر دو تلاش شکست می‌خورد؛ پس قبل از اعتبارسنجی اصلاحشان می‌کنیم.
+
 function sanitizeFa(text) {
   if (typeof text !== "string") return text;
   return normalizeFa(text)
     .replace(/ة/g, "ه")
     .replace(/ٱ/g, "ا")
-    // حذف هر حرفی از خط‌های غیرمجاز (چینی، ژاپنی، کره‌ای، سیریلیک، تایلندی، ...) که مدل گاهی وسط فارسی می‌گذارد
     .replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}\p{Script=Thai}\p{Script=Hebrew}\p{Script=Devanagari}\p{Script=Greek}]+/gu, " ")
-    // حذف کلمه‌های لاتین (و پرانتز دورشان)
     .replace(/\(?\s*[A-Za-z][A-Za-z0-9'’_.\-]*(?:\s+[A-Za-z][A-Za-z0-9'’_.\-]*)*\s*\)?/g, " ")
     .replace(/\(\s*\)|（\s*）/g, " ")
     .replace(/\s+([،؛؟.!:])/g, "$1")
@@ -109,12 +93,10 @@ function sanitizeFa(text) {
     .trim();
 }
 
-// ---------- کمکی‌ها ----------
 const tidy = (s) =>
   s.replace(/\*\*/g, "").replace(/^#+\s*/gm, "").replace(/^[\s\-•·*]+/, "")
     .replace(/\s*\n+\s*/g, " ").replace(/\s{2,}/g, " ").trim();
 
-// خروجی مدل: خطوط S1..S6 و FLOWER
 function parseOutput(text) {
   const re = /(?:^|\n)[ \t>*#_-]*(TITLE|عنوان|P[1-5]|FLOWER)[ \t*_]*[:：][ \t*_]*/gi;
   const marks = [];
@@ -130,7 +112,6 @@ function parseOutput(text) {
   return out;
 }
 
-// کوتاه‌کردن تمیز: ترجیحاً سر جمله، وگرنه سر کلمه
 function trimTo(text, max) {
   if (text.length <= max) return text;
   const cut = text.slice(0, max);
@@ -144,15 +125,9 @@ function trimTo(text, max) {
 const escapeHtml = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-// طول قابل‌نمایش یک متن HTML (تگ‌ها شمرده نمی‌شوند، &amp; یک کاراکتر است)
 const visibleLen = (html) =>
   html.replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt);/g, "x").length;
 
-/**
- * کپشن نهایی تصویر را می‌سازد و تضمین می‌کند از حد تلگرام (۱۰۲۴) بیشتر نشود.
- * @param {{headerHtml:string, sections:{title:string,text:string}[], maxLen?:number}} p
- * @returns {{html:string, plain:string}}
- */
 export function buildCaption({ headerHtml, headline = "", sections, maxLen = 1000 }) {
   const texts = sections.map((s) => s.text);
   const head = headline ? `${headerHtml}\n\n<b>${escapeHtml(headline)}</b>` : headerHtml;
@@ -248,7 +223,6 @@ async function runAttempt(provider, system, user, lang, timeoutMs) {
     }
     const { title, texts } = validate(parsed, lang);
 
-    // پرامپت گل باید انگلیسی و ASCII باشد؛ وگرنه پیش‌فرض
     let flower = (parsed.FLOWER || "").slice(0, 350).trim();
     const FLORAL_WORD = /flower|bloom|blossom|petal|rose|lotus|orchid|peony|tulip|lily|lilies|daisy|sunflower|lavender|jasmine|iris|dahlia|poppy|magnolia|hibiscus|violet|camellia|daffodil|anemone|lilac|chrysanthemum|marigold|carnation|hydrangea|wisteria|plant|botanic/i;
     const BAD_WORD = /abstract|geometric|crystal|gem\b|diamond|origami|polygon|low[- ]poly|pyramid|shape/i;
@@ -272,12 +246,7 @@ async function runAttempt(provider, system, user, lang, timeoutMs) {
   }
 }
 
-/**
- * @param {Array<{question:string, answer:string}>} qa
- * @param {string} name
- * @param {"en"|"fa"|"ru"|"zh"|"ja"|"it"} lang
- * @param {object} envOrAI  env کامل Worker (شامل AI و GEMINI_API_KEY) یا فقط env.AI
- */
+
 export async function analyzePersonality(qa, name, lang, envOrAI) {
   const { system, user } = buildPrompt(name, lang, qa);
   const providers = getProviders(envOrAI);
